@@ -20,8 +20,20 @@ jobs:
           cargo test --manifest-path src-tauri/Cargo.toml
       - name: Install Tauri CLI
         run: cargo install tauri-cli --version "^2.0.0" --locked
-      - name: Build Tauri bundles (signed for updater)
+      - name: Build Tauri bundles (signed for the updater when the key is available)
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        run: cargo tauri build
+        shell: bash
+        # GitHub gives no repository secrets to Dependabot's runs or to pull
+        # requests from forks, so those can compile and bundle but have no key
+        # to sign the updater artifacts with. Only they build without the
+        # updater artifacts. A push to main with a missing or broken key still
+        # fails here, and release.yml always signs.
+        run: |
+          if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ] && [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::notice::No signing key in this run: building without signed updater artifacts."
+            cargo tauri build --config '{"bundle":{"createUpdaterArtifacts":false}}'
+          else
+            cargo tauri build
+          fi
